@@ -6,16 +6,21 @@ dotenv.config();
 const nodeEnv = process.env.NODE_ENV ?? "development";
 const isDev = nodeEnv !== "production";
 
-function required(key: string, fallback?: string): string {
-  const val = process.env[key] ?? fallback;
-  if (val === undefined || val === "") throw new Error(`Missing env var: ${key}`);
-  return val;
-}
-
 /** Allows empty string when set explicitly (e.g. local MySQL with no password). */
 function optional(key: string, fallback = ""): string {
-  if (process.env[key] !== undefined) return process.env[key]!;
+  if (process.env[key] !== undefined) return process.env[key]!.trim();
   return fallback;
+}
+
+function env(key: string, fallback?: string): string {
+  const val = process.env[key] ?? fallback;
+  return val === undefined ? "" : val.trim();
+}
+
+function required(key: string, fallback?: string): string {
+  const val = process.env[key] ?? fallback;
+  if (val === undefined || val.trim() === "") throw new Error(`Missing env var: ${key}`);
+  return val.trim();
 }
 
 const fileStorePath = path.resolve(
@@ -28,11 +33,11 @@ export const config = {
   port: parseInt(process.env.PORT ?? "3001", 10),
   nodeEnv,
   db: {
-    host: process.env.DB_HOST ?? "127.0.0.1",
-    port: parseInt(process.env.DB_PORT ?? "3306", 10),
-    user: process.env.DB_USER ?? "folio",
+    host: env("DB_HOST", "127.0.0.1"),
+    port: parseInt(env("DB_PORT", "3306"), 10),
+    user: env("DB_USER", "folio"),
     password: isDev ? optional("DB_PASSWORD", "") : required("DB_PASSWORD"),
-    database: process.env.DB_NAME ?? "folio_db",
+    database: env("DB_NAME", "folio_db"),
   },
   jwt: {
     secret: isDev

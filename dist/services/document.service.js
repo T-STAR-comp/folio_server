@@ -9,7 +9,18 @@ const pdf_parse_1 = __importDefault(require("pdf-parse"));
 const mammoth_1 = __importDefault(require("mammoth"));
 const path_1 = __importDefault(require("path"));
 const file_service_1 = require("./file.service");
-const CHAPTER_RE = /^(chapter\s+\d+|part\s+\d+|prologue|epilogue)\b/i;
+const CHAPTER_PATTERNS = [
+    /^chapter\s+[\dIVXLCDM]+(?:\s*[:\.\–—-]\s*.*)?$/i,
+    /^chapter\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i,
+    /^part\s+[\dIVXLCDM]+(?:\s*[:\.\–—-]\s*.*)?$/i,
+    /^book\s+[\dIVXLCDM]+(?:\s*[:\.\–—-]\s*.*)?$/i,
+    /^section\s+[\dIVXLCDM]+(?:\s*[:\.\–—-]\s*.*)?$/i,
+    /^(?:prologue|epilogue|preface|introduction|foreword|afterword)$/i,
+    /^poem\s+[\dIVXLCDM]+(?:\s*[:\.\–—-]\s*.*)?$/i,
+    /^(?:poem|verse)\s+[A-Za-z0-9][\w\s,'"-]{0,60}$/i,
+    /^[\dIVXLCDM]+\.\s+[A-Z][\w\s,'"-]{2,80}$/,
+    /^[\dIVXLCDM]+\s+[A-Z][A-Z\s,'"-]{2,60}$/,
+];
 async function parseDocument(relativePath) {
     const ext = path_1.default.extname(relativePath).toLowerCase();
     const buffer = (0, file_service_1.readDocument)(relativePath);
@@ -35,9 +46,31 @@ function normalizeText(raw) {
         .replace(/\r\n/g, "\n")
         .replace(/\r/g, "\n")
         .replace(/\t/g, " ")
-        .replace(/ +/g, " ")
+        .replace(/[^\S\n]+/g, " ")
         .replace(/\n{3,}/g, "\n\n")
         .trim();
+}
+function isChapterHeading(line) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.length > 120)
+        return false;
+    for (const pattern of CHAPTER_PATTERNS) {
+        if (pattern.test(trimmed))
+            return true;
+    }
+    if (/^chapter\b/i.test(trimmed) && trimmed.length <= 80)
+        return true;
+    if (/^part\b/i.test(trimmed) && trimmed.length <= 80)
+        return true;
+    const words = trimmed.split(/\s+/);
+    if (trimmed === trimmed.toUpperCase() &&
+        words.length <= 10 &&
+        trimmed.length >= 3 &&
+        trimmed.length <= 72 &&
+        /[A-Z]/.test(trimmed)) {
+        return true;
+    }
+    return false;
 }
 function splitIntoChapters(text) {
     const lines = text.split("\n");
@@ -45,7 +78,7 @@ function splitIntoChapters(text) {
     let current = { title: "Chapter 1", paragraphs: [] };
     let paragraphBuffer = [];
     const flushParagraph = () => {
-        const joined = paragraphBuffer.join(" ").trim();
+        const joined = paragraphBuffer.join(" ").replace(/\s+/g, " ").trim();
         if (joined)
             current.paragraphs.push(joined);
         paragraphBuffer = [];
@@ -72,22 +105,11 @@ function splitIntoChapters(text) {
     if (chapters.length === 0 && text.length > 0) {
         const paragraphs = text
             .split(/\n\n+/)
-            .map((p) => p.replace(/\n/g, " ").trim())
+            .map((p) => p.replace(/\n/g, " ").replace(/\s+/g, " ").trim())
             .filter(Boolean);
         return [{ title: "Full Text", paragraphs }];
     }
-    return chapters;
-}
-function isChapterHeading(line) {
-    if (line.length > 80)
-        return false;
-    if (CHAPTER_RE.test(line))
-        return true;
-    if (/^chapter\s/i.test(line))
-        return true;
-    if (line === line.toUpperCase() && line.length < 60 && /[A-Z]/.test(line))
-        return true;
-    return false;
+    return chapters.filter((ch) => ch.paragraphs.length > 0);
 }
 function estimateLength(chapters) {
     const words = chapters.reduce((sum, ch) => sum + ch.paragraphs.join(" ").split(/\s+/).filter(Boolean).length, 0);

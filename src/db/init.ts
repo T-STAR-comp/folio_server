@@ -7,7 +7,15 @@ import { runMigrations } from "./migrate";
 
 async function runSchema(conn: mysql.Connection) {
   const schemaPath = path.resolve(__dirname, "../../schema.sql");
-  const sql = fs.readFileSync(schemaPath, "utf8");
+  let sql = fs.readFileSync(schemaPath, "utf8");
+  const dbName = config.db.database;
+
+  // cPanel: database already exists — skip CREATE DATABASE / USE folio_db from schema.sql
+  sql = sql.replace(
+    /CREATE DATABASE IF NOT EXISTS folio_db[\s\S]*?USE folio_db;/,
+    `USE \`${dbName.replace(/`/g, "")}\`;`,
+  );
+
   await conn.query(sql);
 }
 

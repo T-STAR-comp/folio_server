@@ -7,7 +7,8 @@
     "dev": "node scripts/start.cjs --dev",
     "build": "tsc",
     "start": "node scripts/start.cjs",
-    "db:init": "tsx src/db/init.ts",
+    "db:init": "node scripts/db-init.cjs",
+    "db:init:dev": "tsx src/db/init.ts",
     "open-firewall": "powershell -Command \"Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -Command netsh advfirewall firewall add rule name=FolioCloud3001 dir=in action=allow protocol=TCP localport=3001; netsh advfirewall firewall add rule name=FolioExpo8081 dir=in action=allow protocol=TCP localport=8081'\"",
     "tunnel": "npx --yes localtunnel --port 3001"
   },

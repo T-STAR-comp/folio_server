@@ -11,7 +11,10 @@ const auth_service_1 = require("../services/auth.service");
 const migrate_1 = require("./migrate");
 async function runSchema(conn) {
     const schemaPath = path_1.default.resolve(__dirname, "../../schema.sql");
-    const sql = fs_1.default.readFileSync(schemaPath, "utf8");
+    let sql = fs_1.default.readFileSync(schemaPath, "utf8");
+    const dbName = config_1.config.db.database;
+    // cPanel: database already exists — skip CREATE DATABASE / USE folio_db from schema.sql
+    sql = sql.replace(/CREATE DATABASE IF NOT EXISTS folio_db[\s\S]*?USE folio_db;/, `USE \`${dbName.replace(/`/g, "")}\`;`);
     await conn.query(sql);
 }
 async function ensureFileStore() {

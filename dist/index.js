@@ -52,9 +52,9 @@ async function start() {
             console.warn("Could not sync admin account:", err.message);
         }
     }
-    app.listen(config_1.config.port, "0.0.0.0", () => {
+    const server = app.listen(config_1.config.port, "0.0.0.0", () => {
         console.log(`Folio cloud server running on ${config_1.config.publicBaseUrl}`);
-        console.log(`Listening on all interfaces (0.0.0.0:${config_1.config.port})`);
+        console.log(`Listening on 0.0.0.0:${config_1.config.port}`);
         console.log(`File store: ${path_1.default.resolve(config_1.config.fileStorePath)}`);
         (0, reconciliation_service_1.startReconciliationLoop)();
         if (config_1.config.nodeEnv === "development") {
@@ -62,6 +62,14 @@ async function start() {
             console.log(`Phone test: open http://<your-pc-ip>:${config_1.config.port}/health in Safari`);
             console.log(`If unreachable, run: npm run open-firewall (as Administrator)`);
         }
+    });
+    server.on("error", (err) => {
+        if (err.code === "EADDRINUSE") {
+            console.error(`Port ${config_1.config.port} is already in use. In cPanel: Stop the Node app, wait 5s, then Start once. ` +
+                `Remove PORT=3001 from .env on cPanel — let cPanel assign the port.`);
+            process.exit(1);
+        }
+        throw err;
     });
 }
 start();

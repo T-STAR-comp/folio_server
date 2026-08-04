@@ -57,9 +57,9 @@ async function start() {
     }
   }
 
-  app.listen(config.port, "0.0.0.0", () => {
+  const server = app.listen(config.port, "0.0.0.0", () => {
     console.log(`Folio cloud server running on ${config.publicBaseUrl}`);
-    console.log(`Listening on all interfaces (0.0.0.0:${config.port})`);
+    console.log(`Listening on 0.0.0.0:${config.port}`);
     console.log(`File store: ${path.resolve(config.fileStorePath)}`);
     startReconciliationLoop();
     if (config.nodeEnv === "development") {
@@ -67,6 +67,17 @@ async function start() {
       console.log(`Phone test: open http://<your-pc-ip>:${config.port}/health in Safari`);
       console.log(`If unreachable, run: npm run open-firewall (as Administrator)`);
     }
+  });
+
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(
+        `Port ${config.port} is already in use. In cPanel: Stop the Node app, wait 5s, then Start once. ` +
+          `Remove PORT=3001 from .env on cPanel — let cPanel assign the port.`,
+      );
+      process.exit(1);
+    }
+    throw err;
   });
 }
 

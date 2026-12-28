@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS books (
   cover_path      VARCHAR(500)   NULL COMMENT 'Relative path under cloud_file_store',
   document_path   VARCHAR(500)   NULL COMMENT 'Original PDF/DOCX path under cloud_file_store',
   price           DECIMAL(10,2)  NOT NULL DEFAULT 0.00,
+  is_free         TINYINT(1)     NOT NULL DEFAULT 0,
   genre           VARCHAR(100)   NOT NULL DEFAULT 'General',
   narrative       VARCHAR(100)   NOT NULL DEFAULT 'Fiction',
   rating          DECIMAL(3,2)   NOT NULL DEFAULT 0.00,

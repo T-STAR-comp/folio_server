@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getCatalog = getCatalog;
 exports.searchBooks = searchBooks;
@@ -7,6 +40,8 @@ exports.listAllBooks = listAllBooks;
 exports.createBook = createBook;
 exports.updateBook = updateBook;
 exports.deleteBook = deleteBook;
+exports.setBookFree = setBookFree;
+exports.claimFreeBook = claimFreeBook;
 exports.purchaseBook = purchaseBook;
 exports.getUserLibrary = getUserLibrary;
 exports.syncProgress = syncProgress;
@@ -16,6 +51,8 @@ const config_1 = require("../config");
 const pool_1 = require("../db/pool");
 const document_service_1 = require("./document.service");
 const file_service_1 = require("./file.service");
+const licenseService = __importStar(require("./license.service"));
+const appError_1 = require("../utils/appError");
 function mapSummary(row) {
     return {
         id: row.id,
@@ -23,6 +60,7 @@ function mapSummary(row) {
         author: row.author,
         cover: (0, config_1.fileUrl)(row.cover_path),
         price: Number(row.price),
+        isFree: row.is_free === 1,
         genre: row.genre,
         narrative: row.narrative,
         description: row.description,
@@ -31,7 +69,7 @@ function mapSummary(row) {
     };
 }
 async function getCatalog() {
-    const [books] = await pool_1.pool.query(`SELECT id, title, author, cover_path, price, genre, narrative, description, featured, rating, ratings_count
+    const [books] = await pool_1.pool.query(`SELECT id, title, author, cover_path, price, is_free, genre, narrative, description, featured, rating, ratings_count
      FROM books WHERE status = 'published' ORDER BY created_at DESC`);
     const [collections] = await pool_1.pool.query("SELECT id, title FROM collections ORDER BY sort_order ASC");
     const [cb] = await pool_1.pool.query("SELECT collection_id, book_id, sort_order FROM collection_books ORDER BY sort_order ASC");
@@ -50,7 +88,7 @@ async function getCatalog() {
     };
 }
 async function searchBooks(query, genre) {
-    let sql = `SELECT id, title, author, cover_path, price, genre, narrative, description, rating, ratings_count
+    let sql = `SELECT id, title, author, cover_path, price, is_free, genre, narrative, description, rating, ratings_count
              FROM books WHERE status = 'published'`;
     const params = {};
     if (query.trim()) {
@@ -88,6 +126,7 @@ async function getBookById(id, requirePublished = true) {
         author: book.author,
         cover: (0, config_1.fileUrl)(book.cover_path),
         price: Number(book.price),
+        isFree: book.is_free === 1,
         genre: book.genre,
         narrative: book.narrative,
         rating: Number(book.rating),
@@ -149,9 +188,9 @@ async function createBook(input, cover, document) {
             chapters = await (0, document_service_1.parseDocument)(documentPath);
             lengthLabel = (0, document_service_1.estimateLength)(chapters);
         }
-        await pool_1.pool.query(`INSERT INTO books (id, title, author, cover_path, document_path, price, genre, narrative,
+        await pool_1.pool.query(`INSERT INTO books (id, title, author, cover_path, document_path, price, is_free, genre, narrative,
         length_label, language, publisher, published, description, featured, status)
-       VALUES (:id, :title, :author, :cover, :doc, :price, :genre, :narrative,
+       VALUES (:id, :title, :author, :cover, :doc, :price, :isFree, :genre, :narrative,
         :length, :language, :publisher, :published, :description, :featured, :status)`, {
             id,
             title: input.title,
@@ -159,6 +198,7 @@ async function createBook(input, cover, document) {
             cover: coverPath,
             doc: documentPath,
             price: input.price,
+            isFree: input.isFree ? 1 : 0,
             genre: input.genre,
             narrative: input.narrative,
             length: lengthLabel,
@@ -205,7 +245,7 @@ async function updateBook(id, input, cover, document) {
     }
     await pool_1.pool.query(`UPDATE books SET
       title = :title, author = :author, cover_path = :cover, document_path = :doc,
-      price = :price, genre = :genre, narrative = :narrative, length_label = :length,
+      price = :price, is_free = :isFree, genre = :genre, narrative = :narrative, length_label = :length,
       language = :language, publisher = :publisher, published = :published,
       description = :description, featured = :featured, status = :status
      WHERE id = :id`, {
@@ -215,6 +255,7 @@ async function updateBook(id, input, cover, document) {
         cover: coverPath,
         doc: documentPath,
         price: input.price ?? row.price,
+        isFree: (input.isFree ?? row.is_free === 1) ? 1 : 0,
         genre: input.genre ?? row.genre,
         narrative: input.narrative ?? row.narrative,
         length: lengthLabel,
@@ -239,10 +280,32 @@ async function deleteBook(id) {
     await pool_1.pool.query("DELETE FROM books WHERE id = :id", { id });
     return true;
 }
+async function setBookFree(id, isFree) {
+    const [rows] = await pool_1.pool.query("SELECT id FROM books WHERE id = :id", { id });
+    if (!rows[0])
+        return null;
+    await pool_1.pool.query("UPDATE books SET is_free = :isFree WHERE id = :id", { id, isFree: isFree ? 1 : 0 });
+    return getBookById(id, false);
+}
+async function claimFreeBook(userId, bookId, deviceId) {
+    const book = await getBookById(bookId, true);
+    if (!book)
+        throw new appError_1.AppError("Book not found.", 404, "not_found");
+    if (!book.isFree)
+        throw new appError_1.AppError("This book is not free.", 403, "not_free");
+    const [existing] = await pool_1.pool.query("SELECT id FROM purchases WHERE user_id = :userId AND book_id = :bookId", { userId, bookId });
+    if (!existing[0]) {
+        await pool_1.pool.query("INSERT INTO purchases (id, user_id, book_id, amount) VALUES (:id, :userId, :bookId, 0)", { id: (0, uuid_1.v4)(), userId, bookId });
+    }
+    const licenseKey = await licenseService.issueLicense(userId, bookId, deviceId);
+    return { alreadyOwned: Boolean(existing[0]), licenseKey };
+}
 async function purchaseBook(userId, bookId) {
     const book = await getBookById(bookId, true);
     if (!book)
         return { error: "Book not found." };
+    if (!book.isFree)
+        throw new appError_1.AppError("Paid books must be unlocked through checkout.", 403, "not_free");
     const [existing] = await pool_1.pool.query("SELECT id FROM purchases WHERE user_id = :userId AND book_id = :bookId", { userId, bookId });
     if (existing[0])
         return { alreadyOwned: true };

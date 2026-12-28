@@ -17,7 +17,7 @@ function paramId(req: Request, key: string): string {
   const val = req.params[key];
   return Array.isArray(val) ? val[0] : val;
 }
-
+ 
 router.post("/auth/login", async (req, res, next) => {
   try {
     const body = z.object({ email: z.string().email(), password: z.string().min(1) }).parse(req.body);
@@ -70,6 +70,10 @@ const bookFields = z.object({
   title: z.string().min(1),
   author: z.string().min(1),
   price: z.coerce.number().min(0),
+  isFree: z
+    .union([z.boolean(), z.string()])
+    .optional()
+    .transform((v) => v === true || v === "true" || v === "1"),
   genre: z.string().min(1),
   narrative: z.string().min(1),
   language: z.string().default("English"),
@@ -138,6 +142,19 @@ router.put(
     }
   },
 );
+
+router.patch("/books/:id/free", async (req, res, next) => {
+  try {
+    const body = z.object({
+      isFree: z.union([z.boolean(), z.string()]).transform((v) => v === true || v === "true" || v === "1"),
+    }).parse(req.body);
+    const book = await bookService.setBookFree(paramId(req, "id"), body.isFree);
+    if (!book) return res.status(404).json({ code: "not_found", message: "Book not found." });
+    res.json({ book });
+  } catch (e) {
+    next(e);
+  }
+});
 
 router.delete("/books/:id", async (req, res, next) => {
   try {

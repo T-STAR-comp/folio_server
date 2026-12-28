@@ -1,6 +1,7 @@
 import { Router, Request } from "express";
 import { requireAuth } from "../middleware/auth";
 import * as bookService from "../services/book.service";
+import { z } from "zod";
 
 const router = Router();
 
@@ -46,6 +47,16 @@ router.post("/books/:id/purchase", requireAuth, async (req, res, next) => {
       return res.status(404).json({ code: "not_found", message: result.error });
     }
     res.json({ ok: true, alreadyOwned: result.alreadyOwned ?? false });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post("/books/:id/claim", requireAuth, async (req, res, next) => {
+  try {
+    const { deviceId } = z.object({ deviceId: z.string().trim().min(1) }).parse(req.body);
+    const result = await bookService.claimFreeBook(req.user!.id, paramId(req, "id"), deviceId);
+    res.json(result);
   } catch (e) {
     next(e);
   }

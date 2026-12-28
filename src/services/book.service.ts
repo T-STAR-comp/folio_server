@@ -3,6 +3,8 @@ import { config, fileUrl } from "../config";
 import { pool, Row } from "../db/pool";
 import { parseDocument, estimateLength } from "./document.service";
 import { deleteFile, saveCover, saveDocument } from "./file.service";
+import * as licenseService from "./license.service";
+import { AppError } from "../utils/appError";
 
 export type BookInput = {
   title: string;
@@ -14,6 +16,7 @@ export type BookInput = {
   publisher: string;
   published: string;
   description: string;
+  isFree?: boolean;
   featured?: boolean;
   status?: "draft" | "published";
 };
@@ -25,6 +28,7 @@ function mapSummary(row: Row) {
     author: row.author as string,
     cover: fileUrl(row.cover_path as string | null),
     price: Number(row.price),
+    isFree: row.is_free === 1,
     genre: row.genre as string,
     narrative: row.narrative as string,
     description: row.description as string,
@@ -35,7 +39,7 @@ function mapSummary(row: Row) {
 
 export async function getCatalog() {
   const [books] = await pool.query<Row[]>(
-    `SELECT id, title, author, cover_path, price, genre, narrative, description, featured, rating, ratings_count
+    `SELECT id, title, author, cover_path, price, is_free, genre, narrative, description, featured, rating, ratings_count
      FROM books WHERE status = 'published' ORDER BY created_at DESC`,
   );
   const [collections] = await pool.query<Row[]>(
@@ -62,7 +66,7 @@ export async function getCatalog() {
 }
 
 export async function searchBooks(query: string, genre: string) {
-  let sql = `SELECT id, title, author, cover_path, price, genre, narrative, description, rating, ratings_count
+  let sql = `SELECT id, title, author, cover_path, price, is_free, genre, narrative, description, rating, ratings_count
              FROM books WHERE status = 'published'`;
   const params: Record<string, string> = {};
 
@@ -109,6 +113,7 @@ export async function getBookById(id: string, requirePublished = true) {
     author: book.author as string,
     cover: fileUrl(book.cover_path as string | null),
     price: Number(book.price),
+    isFree: book.is_free === 1,
     genre: book.genre as string,
     narrative: book.narrative as string,
     rating: Number(book.rating),
@@ -190,9 +195,9 @@ export async function createBook(
     }
 
     await pool.query(
-      `INSERT INTO books (id, title, author, cover_path, document_path, price, genre, narrative,
+      `INSERT INTO books (id, title, author, cover_path, document_path, price, is_free, genre, narrative,
         length_label, language, publisher, published, description, featured, status)
-       VALUES (:id, :title, :author, :cover, :doc, :price, :genre, :narrative,
+       VALUES (:id, :title, :author, :cover, :doc, :price, :isFree, :genre, :narrative,
         :length, :language, :publisher, :published, :description, :featured, :status)`,
       {
         id,
@@ -201,6 +206,7 @@ export async function createBook(
         cover: coverPath,
         doc: documentPath,
         price: input.price,
+        isFree: input.isFree ? 1 : 0,
         genre: input.genre,
         narrative: input.narrative,
         length: lengthLabel,
@@ -259,7 +265,7 @@ export async function updateBook(
   await pool.query(
     `UPDATE books SET
       title = :title, author = :author, cover_path = :cover, document_path = :doc,
-      price = :price, genre = :genre, narrative = :narrative, length_label = :length,
+      price = :price, is_free = :isFree, genre = :genre, narrative = :narrative, length_label = :length,
       language = :language, publisher = :publisher, published = :published,
       description = :description, featured = :featured, status = :status
      WHERE id = :id`,
@@ -270,6 +276,7 @@ export async function updateBook(
       cover: coverPath,
       doc: documentPath,
       price: input.price ?? row.price,
+      isFree: (input.isFree ?? row.is_free === 1) ? 1 : 0,
       genre: input.genre ?? row.genre,
       narrative: input.narrative ?? row.narrative,
       length: lengthLabel,
@@ -298,9 +305,37 @@ export async function deleteBook(id: string) {
   return true;
 }
 
+export async function setBookFree(id: string, isFree: boolean) {
+  const [rows] = await pool.query<Row[]>("SELECT id FROM books WHERE id = :id", { id });
+  if (!rows[0]) return null;
+  await pool.query("UPDATE books SET is_free = :isFree WHERE id = :id", { id, isFree: isFree ? 1 : 0 });
+  return getBookById(id, false);
+}
+
+export async function claimFreeBook(userId: string, bookId: string, deviceId: string) {
+  const book = await getBookById(bookId, true);
+  if (!book) throw new AppError("Book not found.", 404, "not_found");
+  if (!book.isFree) throw new AppError("This book is not free.", 403, "not_free");
+
+  const [existing] = await pool.query<Row[]>(
+    "SELECT id FROM purchases WHERE user_id = :userId AND book_id = :bookId",
+    { userId, bookId },
+  );
+  if (!existing[0]) {
+    await pool.query(
+      "INSERT INTO purchases (id, user_id, book_id, amount) VALUES (:id, :userId, :bookId, 0)",
+      { id: uuid(), userId, bookId },
+    );
+  }
+
+  const licenseKey = await licenseService.issueLicense(userId, bookId, deviceId);
+  return { alreadyOwned: Boolean(existing[0]), licenseKey } as const;
+}
+
 export async function purchaseBook(userId: string, bookId: string) {
   const book = await getBookById(bookId, true);
   if (!book) return { error: "Book not found." };
+  if (!book.isFree) throw new AppError("Paid books must be unlocked through checkout.", 403, "not_free");
 
   const [existing] = await pool.query<Row[]>(
     "SELECT id FROM purchases WHERE user_id = :userId AND book_id = :bookId",

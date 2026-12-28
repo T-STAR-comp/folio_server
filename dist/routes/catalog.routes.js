@@ -36,6 +36,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const auth_1 = require("../middleware/auth");
 const bookService = __importStar(require("../services/book.service"));
+const zod_1 = require("zod");
 const router = (0, express_1.Router)();
 function paramId(req, key) {
     const val = req.params[key];
@@ -79,6 +80,16 @@ router.post("/books/:id/purchase", auth_1.requireAuth, async (req, res, next) =>
             return res.status(404).json({ code: "not_found", message: result.error });
         }
         res.json({ ok: true, alreadyOwned: result.alreadyOwned ?? false });
+    }
+    catch (e) {
+        next(e);
+    }
+});
+router.post("/books/:id/claim", auth_1.requireAuth, async (req, res, next) => {
+    try {
+        const { deviceId } = zod_1.z.object({ deviceId: zod_1.z.string().trim().min(1) }).parse(req.body);
+        const result = await bookService.claimFreeBook(req.user.id, paramId(req, "id"), deviceId);
+        res.json(result);
     }
     catch (e) {
         next(e);

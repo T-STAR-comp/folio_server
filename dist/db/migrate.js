@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.runMigrations = runMigrations;
 const config_1 = require("../config");
 const MIGRATIONS = [
+    `ALTER TABLE books ADD COLUMN is_free TINYINT(1) NOT NULL DEFAULT 0`,
     `ALTER TABLE payments ADD COLUMN merchant_ref VARCHAR(100) NULL`,
     `ALTER TABLE payments ADD COLUMN device_id VARCHAR(128) NULL`,
     `ALTER TABLE payments ADD COLUMN verify_attempts INT NOT NULL DEFAULT 0`,

@@ -73,6 +73,7 @@ export async function startMobilePayment(
 ) {
   const book = await bookService.getBookById(bookId, true);
   if (!book) throw new AppError("Book not found.", 404, "not_found");
+  if (book.isFree) throw new AppError("This book is free. Add it directly to your library.", 400, "free_book");
 
   const [owned] = await pool.query<Row[]>(
     "SELECT id FROM purchases WHERE user_id = :userId AND book_id = :bookId",

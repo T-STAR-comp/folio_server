@@ -104,6 +104,10 @@ const bookFields = zod_1.z.object({
     title: zod_1.z.string().min(1),
     author: zod_1.z.string().min(1),
     price: zod_1.z.coerce.number().min(0),
+    isFree: zod_1.z
+        .union([zod_1.z.boolean(), zod_1.z.string()])
+        .optional()
+        .transform((v) => v === true || v === "true" || v === "1"),
     genre: zod_1.z.string().min(1),
     narrative: zod_1.z.string().min(1),
     language: zod_1.z.string().default("English"),
@@ -145,6 +149,20 @@ router.put("/books/:id", upload.fields([
         const cover = files.cover?.[0];
         const document = files.document?.[0];
         const book = await bookService.updateBook(paramId(req, "id"), partial, cover ? { originalname: cover.originalname, buffer: cover.buffer } : undefined, document ? { originalname: document.originalname, buffer: document.buffer } : undefined);
+        if (!book)
+            return res.status(404).json({ code: "not_found", message: "Book not found." });
+        res.json({ book });
+    }
+    catch (e) {
+        next(e);
+    }
+});
+router.patch("/books/:id/free", async (req, res, next) => {
+    try {
+        const body = zod_1.z.object({
+            isFree: zod_1.z.union([zod_1.z.boolean(), zod_1.z.string()]).transform((v) => v === true || v === "true" || v === "1"),
+        }).parse(req.body);
+        const book = await bookService.setBookFree(paramId(req, "id"), body.isFree);
         if (!book)
             return res.status(404).json({ code: "not_found", message: "Book not found." });
         res.json({ book });
